@@ -1,0 +1,71 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920">
+<title>抖音</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="mask"></div>
+<video id="va"></video>
+<div id="cover"><div class="img"></div></div>
+
+<!-- 和手机上一样（2026-10-22 用户要求）：左下是作者、简介、合集那一条；右边一列是头像（进主页）· 赞 · 评论 · 收藏 · 分享。
+     暂停时下键选中，app.js 的 chips() 说哪几个能选。图标是内联 SVG：HTML 里的 style 属性被 CSP 拦（见 CLAUDE.md），fill 这类属性不算。 -->
+<div id="info">
+  <div id="author"></div>
+  <div id="desc"></div>
+  <div id="act-mix" class="act"></div>
+  <div id="time"></div>
+  <div id="hint"></div>
+</div>
+<div id="rail">
+  <div id="act-author" class="act"><img id="rail-avatar" alt=""><span class="tip"></span></div>
+  <div id="act-seguir" class="act"><span class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-3.300 0-8 1.700-8 5v1h16v-1c0-3.300-4.700-5-8-5zm9-6V5h-2v3h-3v2h3v3h2v-3h3V8z"/></svg></span><span class="n"></span><span class="tip"></span></div>
+  <div id="act-like" class="act"><span class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></span><span class="n"></span><span class="tip"></span></div>
+  <div id="act-comment" class="act"><span class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3C6.48 3 2 6.92 2 11.5c0 2.47 1.3 4.69 3.37 6.2L4.6 21.4l4.1-2.17c1.04.3 2.15.47 3.3.47 5.52 0 10-3.92 10-8.5S17.52 3 12 3z"/><circle fill="#3a3a44" cx="7.6" cy="11.5" r="1.35"/><circle fill="#3a3a44" cx="12" cy="11.5" r="1.35"/><circle fill="#3a3a44" cx="16.4" cy="11.5" r="1.35"/></svg></span><span class="n"></span><span class="tip"></span></div>
+  <div id="act-collect" class="act"><span class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg></span><span class="n"></span><span class="tip"></span></div>
+  <div id="act-depois" class="act"><span class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 10.4 4.2 2.5-.9 1.5L11 13.3V6.5h2z"/></svg></span><span class="n"></span><span class="tip"></span></div>
+  <div id="act-dubk" class="act"><span class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 14.500a3.500 3.500 0 0 0 3.500-3.500V5.500a3.500 3.500 0 0 0-7 0V11a3.500 3.500 0 0 0 3.500 3.500zM18 11a6 6 0 0 1-12 0H4a8 8 0 0 0 7 7.900V22h2v-3.100A8 8 0 0 0 20 11z"/></svg></span><span class="n"></span><span class="tip"></span></div>
+  <div id="act-dubg" class="act"><span class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M10 15.500A3.300 3.300 0 0 0 13.300 12.200V7.300a3.300 3.300 0 0 0-6.600 0v4.900A3.300 3.300 0 0 0 10 15.500zM15.700 12.200a5.700 5.700 0 0 1-11.400 0H2.400a7.600 7.600 0 0 0 6.650 7.500V22.600h1.900v-2.900a7.600 7.600 0 0 0 6.650-7.500zM18.500 1l1.150 3.350L23 5.500l-3.350 1.150L18.500 10l-1.150-3.350L14 5.500l3.350-1.150z"/></svg></span><span class="n"></span><span class="tip"></span></div>
+  <div id="act-fila" class="act"><span class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 5h14v2.400H3zm0 5.500h14v2.400H3zM3 16h9v2.400H3zm12-.8 6.500 3.900L15 23z"/></svg></span><span class="n"></span><span class="tip"></span></div>
+  <div id="act-share" class="act"><span class="ic"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M14 8.5V4l8 7.5-8 7.5v-4.6c-5.4 0-9 1.7-12 5.6 1.1-5.6 4.4-10.6 12-11.5z"/></svg></span><span class="n"></span></div>
+</div>
+<div id="legenda"></div>
+<div id="tabs"></div>
+
+<div id="grid-page">
+  <div id="gp-scroll">
+    <img id="gp-avatar" alt="">
+    <div id="gp-name"></div>
+    <div id="gp-stats"></div>
+    <div id="gp-sign"></div>
+    <div id="gp-tabs"></div>
+    <div id="gp-grid"></div>
+    <div id="gp-foot"></div>
+  </div>
+</div>
+<div id="comments">
+  <div id="cm-title"></div>
+  <div id="cm-view"><div id="cm-list"></div></div>
+  <div id="cm-hint">▲ ▼ navegam · OK abre respostas · Voltar fecha</div>
+</div>
+<div id="empty">
+  <div id="empty-msg"></div>
+  <div class="hint">OK tenta de novo · ◀ ▶ trocam de aba</div>
+</div>
+
+<div id="progress"><div id="bar"></div></div>
+<div id="paused">❚❚</div>
+<div id="loading"><div class="dot a"></div><div class="dot b"></div><div class="label">Carregando…</div></div>
+<div id="toast"></div>
+<div id="aviso"></div>
+<div id="janela"></div>
+
+<!-- 只有两个标签。其余由 boot.js 写：安装包自己的脚本，或者自动更新下载、验过签名的新版本（它的 SCRIPTS 才是
+     现在的加载顺序，新加的文件加在那里，不是这里）。config.js 留在外面：deploy.sh 改写它，更新永远不带它。 -->
+<script src="js/config.js"></script>
+<script src="js/boot.js"></script>
+</body>
+</html>

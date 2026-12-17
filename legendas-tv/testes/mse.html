@@ -1,0 +1,23 @@
+<!doctype html><video id=v muted></video><script>
+var linhas=[],fins=0,erros=[],Log={report:function(k,m){linhas.push(m)}},Diag={priv:function(x){return x}},Feed={urlOf:function(i){return '/v/'+i.id+'.mp4'}};
+</script><script src="/js/vendor/mp4box.js"></script><script src="/js/mse.js"></script><script>
+const v=document.getElementById('v'),dorme=ms=>new Promise(r=>setTimeout(r,ms)),it=id=>({id,desc:id}),R=[];const ok=(n,c,x)=>R.push((c?'ok   ':'FALHA ')+n+(x!==undefined?' '+x:''));
+const P=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'currentTime');let preso=null,sets=0,solta=1;
+Object.defineProperty(v,'currentTime',{get(){return preso!==null?preso:P.get.call(v)},set(t){if(preso!==null){sets++;if(sets>=solta)preso=null;else preso=t}P.set.call(v,t)}});
+(async()=>{try{Mse.init(v);Mse.on('ended',()=>fins++);Mse.on('error',e=>erros.push(e));Mse.on('fatal',e=>erros.push('fatal '+e));
+ const toca=async(id,ms)=>{await Mse.show(it(id),0);const t0=P.get.call(v);await dorme(ms);return P.get.call(v)-t0};
+ await Mse.prepare(it('a'));await toca('a',500);await Mse.prepare(it('b'));await Mse.prepare(it('c'));await dorme(2500);
+ const pedidos=async()=>(await (await fetch('/pedidos')).json());let p=await pedidos();
+ ok('a e b inteiros antes de aparecer',p.a.fim&&p.b.fim,JSON.stringify(p));ok('c (3-6 MB) completado antes de aparecer',p.c.fim);const antes=p.c.n;
+ let d=await toca('c',3000);p=await pedidos();ok('c toca sem pedir mais nada',p.c.n===antes&&d>2,d.toFixed(1)+'s');
+ const gaps=()=>{const b=v.buffered,t=P.get.call(v);let s=0;for(let i=0;i<b.length;i++)if(b.start(i)<=t&&b.end(i)>t)s=b.end(i)-t;return s};ok('c sem buraco à frente',gaps()>3,gaps().toFixed(1)+'s');
+ Mse.prepare(it('d')).then(()=>{});await dorme(30);d=await toca('d',4000);ok('d: troca no meio do carregamento',d>2.5&&!erros.length,d.toFixed(1)+'s '+erros);
+ d=await toca('e',4000);ok('e (grande, sem preparar) toca',d>2.5,d.toFixed(1)+'s');
+ const L=()=>linhas.filter(l=>/^(empurrão|recarregando|parou)/.test(l)).length;let n=L();sets=0;solta=1;preso=P.get.call(v);let t0=Date.now();while(preso!==null&&Date.now()-t0<6000)await dorme(50);ok('empurrão solta',L()-n===1,(Date.now()-t0)+'ms');
+ await dorme(16000);n=L();sets=0;solta=2;preso=P.get.call(v);t0=Date.now();while(preso!==null&&Date.now()-t0<9000)await dorme(50);ok('segunda tentativa recarrega',L()-n===2,(Date.now()-t0)+'ms');const x=P.get.call(v);await dorme(4000);ok('continua depois de recarregar',P.get.call(v)-x>2&&!erros.length,(P.get.call(v)-x).toFixed(1)+'s '+erros);
+ await dorme(12000);n=L();sets=0;solta=99;preso=P.get.call(v);await dorme(9000);ok('não insiste sem parar',L()-n<=2,L()-n);preso=null;
+ await Mse.show(it('a'),0);fins=0;await dorme(3500);const b=v.buffered,c=P.get.call(v);let f=0;for(let i=0;i<b.length;i++)if(b.start(i)<=c&&b.end(i)>c)f=b.end(i);P.set.call(v,f-.8);while(v.seeking)await dorme(5);v.playbackRate=.0625;solta=99;preso=f-.7;await dorme(3000);ok('preso no fim conta como terminado',fins===1,fins);preso=null;v.playbackRate=1;
+ await Mse.show(it('b'),0);fins=0;t0=Date.now();while(!fins&&Date.now()-t0<60000)await dorme(100);ok('b termina sozinho',fins===1,((Date.now()-t0)/1000).toFixed(0)+'s');
+}catch(e){R.push('FALHA exceção '+e.stack)}
+await fetch('/fim',{method:'POST',body:R.join('\n')+'\n--\n'+linhas.filter(l=>!/^备好/.test(l)).join('\n')})})();
+</script>

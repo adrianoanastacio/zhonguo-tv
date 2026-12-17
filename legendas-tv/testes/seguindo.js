@@ -1,0 +1,19 @@
+// node seguindo.js — a aba Seguindo sem conta, com feed.js e seguindo.js de verdade; Douyin e PC simulados
+const fs=require('fs'),vm=require('vm'),A=require('assert'),J=__dirname+'/../app-tv/js';
+let ls={},pedidos=[],rede=[],cai=new Set(),conta=false,doPC=null,log=[];
+const item=(c,i)=>({aweme_id:String(1e6*c+i),desc:'t',create_time:1e9-i*1000-c,author:{nickname:'n'+c,sec_uid:'s'+c},statistics:{},video:{duration:9e4,width:7,height:9,play_addr:{uri:'v0200fg12345',url_list:['x']},cover:{url_list:['c']}}});
+const c={console,JSON,Math,Date,Promise,setTimeout:(f)=>setImmediate(f),clearTimeout(){},LEGENDA_PC:'http://pc',localStorage:{getItem:k=>k in ls?ls[k]:null,setItem:(k,v)=>{ls[k]=String(v)},removeItem:k=>{delete ls[k]}},Log:{report:(k,m)=>log.push(k+' '+m)},Diag:{priv:x=>x},Account:{loggedIn:()=>conta},
+ Bridge:{get:(u,q)=>{if(/follow/.test(u)){pedidos.push('conta');return Promise.resolve({data:[{aweme:item(900,1)}],has_more:0})}const n=+q.sec_user_id.slice(1);pedidos.push(n);return cai.has(n)?Promise.reject(Error('超时')):Promise.resolve({aweme_list:Array.from({length:12},(_,i)=>item(n,i)),has_more:1})}},
+ XMLHttpRequest:function(){this.open=(m)=>this.m=m;this.send=b=>{rede.push([this.m,b]);if(doPC===null)return;this.status=200;this.responseText=JSON.stringify(this.m==='GET'?{lista:doPC}:{ok:true});this.onload()}}};
+vm.createContext(c);const carga=()=>{for(const [f,n] of [['seguindo.js','Seguindo'],['feed.js','Feed']])vm.runInContext(fs.readFileSync(J+'/'+f,'utf8')+`;this.${n}=${n}`,c);pedidos=[];rede=[];log=[]};
+const cr=n=>({secUid:'s'+n,author:'n'+n,avatar:'a'}),tudo=async f=>{const v=[];try{for(;;)v.push((await f.next()).id)}catch(e){A.equal(e.message,v.length?'没有更多了':'这里是空的')}return v},dono=i=>Math.floor(i/1e6);
+(async()=>{carga();A.equal(c.Seguindo.alternar(cr(1)),'seguindo');A.ok(c.Seguindo.tem('s1'));A.equal(c.Seguindo.alternar(cr(1)),'deixou');A.equal(c.Seguindo.quantos(),0);A.equal(JSON.parse(rede.at(-1)[1]).lista.length,0);
+ for(let i=1;i<=7;i++)c.Seguindo.alternar(cr(i));let v=await tudo(c.Feed.create('follow'));A.equal(v.length,84);A.equal(new Set(v).size,84);A.equal(pedidos.length,7);A.equal(new Set(v.slice(0,15).map(dono)).size,3);console.log('7 criadores, 84 vídeos, 7 pedidos ok');
+ carga();A.equal(c.Seguindo.quantos(),7);let f=c.Feed.create('follow');const p1=dono((await f.next()).id);for(let i=0;i<9;i++)await new Promise(setImmediate);A.ok(pedidos.length<=6,pedidos+'');console.log('começa com poucos pedidos:',pedidos.length);
+ cai=new Set([2,5]);carga();v=await tudo(c.Feed.create('follow'));A.equal(v.length,60);console.log('dois criadores fora do ar: segue com os outros ok');
+ cai=new Set([1,2,3,4,5,6,7]);carga();await A.rejects(c.Feed.create('follow').next(),/超时/);cai=new Set();console.log('tudo fora do ar: avisa erro de rede ok');
+ carga();const w=c.Feed.create('follow');const x=(await w.next()).id;c.Feed.markWatched?c.Feed.markWatched(x):0;
+ const antes=ls;ls={};doPC=[{secUid:'s4',nome:'n4'},{secUid:'s4'},{nome:'sem id'},null];carga();c.Seguindo.iniciar();A.equal(c.Seguindo.quantos(),1);A.ok(c.Seguindo.tem('s4'));console.log('recupera do PC, ignora entradas ruins ok');
+ c.Seguindo.alternar(cr(4));carga();c.Seguindo.iniciar();A.equal(c.Seguindo.quantos(),0);A.ok(!rede.some(r=>r[0]==='GET'));console.log('lista esvaziada de propósito não volta ok');
+ ls={};doPC=null;carga();c.Seguindo.iniciar();A.equal(c.Seguindo.quantos(),0);A.equal((await tudo(c.Feed.create('follow'))).length,0);for(let i=1;i<=100;i++)c.Seguindo.alternar(cr(i));A.equal(c.Seguindo.alternar(cr(101)),'cheia');console.log('PC desligado, lista vazia e limite ok');
+ conta=true;carga();A.equal((await c.Feed.create('follow').next()).id,'900000001');A.deepEqual(pedidos,['conta']);console.log('com conta usa o Seguindo do Douyin ok')})().catch(e=>{console.error(e);process.exit(1)});
