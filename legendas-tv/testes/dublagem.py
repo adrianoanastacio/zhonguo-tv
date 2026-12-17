@@ -18,7 +18,8 @@ class H(http.server.BaseHTTPRequestHandler):
         elif modo["credito"] <= 0: cod = 402
         else:
             modo["credito"] -= 1; vozes.append(j["voice"]); seg = len(j["input"]) / modo.get("ritmo", 12.7); corpos.append(j); falados[int(int(seg * 24000) / 1.5)] = j["input"]; o = io.BytesIO(); w = wave.open(o, "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000)
-            w.writeframes((np.sin(np.arange(int(seg * 24000)) * 2 * np.pi * 440 / 24000) * 9000).astype(np.int16).tobytes()); w.close(); b = o.getvalue()
+            hz = 120 if j["voice"] in d.diretora.HOMENS or j["voice"] in modo.get("graves", ()) else 440      # voz de homem grave, as outras agudas
+            w.writeframes((np.sin(np.arange(int(seg * 24000)) * 2 * np.pi * hz / 24000) * 9000).astype(np.int16).tobytes()); w.close(); b = o.getvalue()
             if j["response_format"] == "mp3": b = subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-ar", "44100", "-f", "mp3", "pipe:1"], input=b, capture_output=True).stdout
             elif not j["model"].startswith("google"): cod, b = 400, b"wav nao"
         self.send_response(cod); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
@@ -49,7 +50,7 @@ def ouvir_linhas(j, mp4, L, zh): return [{"ini": a, "fim": b, "zh": t, "achou": 
 ouvir_de_verdade = d.ouvir_linhas; d.ouvir_linhas = ouvir_linhas
 s.pedir = ia; F = [[1, 3, "Oi, tudo bem com você?"], [4, 6, "Tudo ótimo, e você?"], [7, 9, "marca"], [10, 12, "Vamos comer alguma coisa agora mesmo."], [15, 16, "texto só na tela"]]
 def legenda(i, **k): json.dump(dict({"falas": F, "zh": F[:4], "final": True, "fonte": "tela", "por": "ia", "titulo": "t"}, **k), open(s.arquivo(str(i)), "w"))
-def it(i, dur=20000): return {"id": str(i), "uri": "v0200fg12345", "desc": "t", "dur": dur}
+def it(i, dur=20000): return dict({"id": str(i), "uri": "v0200fg12345", "desc": "t", "dur": dur}, **({"uid": modo["uid"]} if modo.get("uid") else {}))
 def espera(ch, t=60):
     for _ in range(t * 10):
         j = d.lista.get(ch)
@@ -169,4 +170,33 @@ d.ouvir_linhas = ouvir_de_verdade; tela(20011); pede(20011, "gt"); assert espera
 for mau in ("gx", "gtt", "t", "xt"): assert d.partir(mau) is None, mau
 if os.path.exists(d.VOZ_PY): tela(20012); pede(20012, "kt"); j = espera("20012.kt", 120); assert j["estado"] == "pronta" and 0 < j["custo"] <= j["teto"], j
 v = {"id": "30001", "titulo": "t", "uri": "v0200fg12345", "zh": [[1, 2, "x"]], "lidas": [[3, 4, "歌词"]]}; modo["tipo"] = "musica"; s.por_ia = lambda b: ["pt"] * len(b["zh"]); s.melhorar(v); g = s.abrir("30001"); assert g["tipo"] == "musica" and len(g["falas"]) == 1, g
+# ---------- vozes que soam do outro sexo e elenco por canal ----------
+assert "Pulcherrima" not in d.diretora.MULHERES and "Gacrux" not in d.diretora.MULHERES and len(d.diretora.MULHERES) == 12
+assert d.genero.soa_errado("mulher", .82, 133) and not d.genero.soa_errado("homem", 1.0, 162) and not d.genero.soa_errado("mulher", .65, 178) and not d.genero.soa_errado("menino", .9, 250)
+x = np.sin(np.arange(16000) * 2 * np.pi * 133 / 16000).astype(np.float32) * .3; assert abs(d.genero.altura(x) - 133) < 3
+modo["nao_ditas"] = []; modo["dir"] = None; modo["tipo"] = "fala"
+SERIE = "P1|Tracy, senhora de 70 anos, dona da casa|mulher\nP2|Alex, rapaz de 18 anos, filho dela|homem\nCENA|0-20|casa|P1, P2|conversam\n" + "\n".join(f"{k}|P{1 + k % 2}" for k in range(1, 8))
+QW = SERIE; modo["uid"] = "canal1"; dirs.clear(); pedido_.clear(); vistos.clear()
+# episódio 1: a diretora escolhe; o elenco fica guardado no canal
+modo["dir"] = resposta(["P2", "P1"] * 3 + ["P2"], "Kore, Leda", "Orus, Puck"); tela(20101); corpos.clear(); vozes.clear(); pede(20101, "gt"); assert espera("20101.gt")["estado"] == "pronta"
+c = json.load(open(d.canal_arq("canal1")))["personagens"]; assert c["Tracy"]["voz"] == "Kore" and c["Alex"]["voz"] == "Orus" and c["Tracy"]["videos"] == ["20101"], c
+# episódio 2: a diretora quer outras vozes, mas os personagens do canal ficam com as suas
+modo["dir"] = resposta(["P2", "P1"] * 3 + ["P2"], "Zephyr, Leda", "Puck, Fenrir") + "\nMESMO|P1|Tracy"; tela(20102); vozes.clear(); pede(20102, "gt"); assert espera("20102.gt")["estado"] == "pronta"
+assert set(vozes) == {"Kore", "Orus"}, vozes; assert "PERSONAGENS DO CANAL" in pedido_[-1] and "Tracy: mulher" in pedido_[-1] and "voz Kore" in pedido_[-1]
+assert json.load(open(d.canal_arq("canal1")))["personagens"]["Tracy"]["videos"] == ["20101", "20102"]
+# episódio 3: gente nova não pega a voz de um personagem do canal, mesmo que a diretora peça
+QW = SERIE.replace("Alex, rapaz de 18 anos, filho dela", "Bob, vizinho de 40 anos"); modo["dir"] = resposta(["P2", "P1"] * 3 + ["P2"], "Kore", "Orus, Puck"); tela(20103); vozes.clear(); pede(20103, "gt"); assert espera("20103.gt")["estado"] == "pronta"
+assert set(vozes) == {"Kore", "Puck"}, vozes
+# canal novo, sem elenco; e vídeo sem canal não guarda nada
+modo["uid"] = "canal2"; QW = SERIE; modo["dir"] = resposta(["P2", "P1"] * 3 + ["P2"], "Leda", "Fenrir"); tela(20104); vozes.clear(); pede(20104, "gt"); assert espera("20104.gt")["estado"] == "pronta" and set(vozes) == {"Leda", "Fenrir"}, vozes
+# a voz da Tracy sai grave: o PC percebe, troca por outra de mulher e regrava só as falas dela
+modo["uid"] = "canal3"; modo["graves"] = {"Kore"}; modo["dir"] = resposta(["P2", "P1"] * 3 + ["P2"], "Kore, Leda", "Orus, Puck"); tela(20105); vozes.clear(); pede(20105, "gt"); j = espera("20105.gt")
+assert j["estado"] == "pronta" and j["custo"] <= j["teto"] and "Orus" in vozes and vozes.count("Orus") == len([v for v in vozes if v == "Orus"]), (j, vozes)
+nova = json.load(open(d.canal_arq("canal3")))["personagens"]["Tracy"]["voz"]; assert nova != "Kore" and nova in d.diretora.MULHERES and nova in vozes, (nova, vozes)
+assert all(v != "Orus" for v in vozes[vozes.index(nova):]), vozes                       # o Alex não foi regravado
+# sem dinheiro para regravar: fica a voz antiga, sem perder fala
+conf = d.conferir_vozes; d.conferir_vozes = lambda j, rot: (j.update(teto=j["custo"] + 1e-4), conf(j, rot))
+modo["uid"] = "canal4"; tela(20106); vozes.clear(); pede(20106, "gt"); j = espera("20106.gt"); assert j["estado"] == "pronta" and j["custo"] <= j["teto"] and "Zephyr" not in vozes, (j, vozes)
+assert list(json.load(open(d.canal_arq("canal4")))["personagens"]) == ["Alex"]; d.conferir_vozes = conf        # voz que soa errado não vai para o canal
+modo.pop("graves"); modo.pop("uid"); QW = SERIE
 print("dublagem ok, gasto de mentira US$ %.5f" % d.gasto())

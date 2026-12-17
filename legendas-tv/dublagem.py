@@ -264,8 +264,12 @@ def fazer(j):
     por(j, estado="roteiro"); rot = roteiro(j, com_tempo(j, L, leg, mp4), mp4)
     vivo(j); por(j, estado="vozes", feitas=0, total=len(rot))
     gravar_vozes = {"k": vozes_kokoro, "g": vozes_blocos}.get(j["motor"], vozes_pagas)
-    gravar_vozes(j, rot); refazer_longas(j, rot, gravar_vozes)
+    gravar_vozes(j, rot)
+    if j["motor"] == "g": conferir_vozes(j, rot)
+    refazer_longas(j, rot, gravar_vozes)
     vivo(j); por(j, estado="montando"); montar(j, rot, mp4)
+    try: salvar_canal(j, rot)
+    except Exception as e: log(j, f"não guardei o elenco do canal ({type(e).__name__}: {e})")
     vivo(j); shutil.rmtree(partes(j), ignore_errors=True)
 
 
@@ -342,6 +346,37 @@ def baixar(j):
 def sabido(i): return os.path.join(PASTA, "pessoas", f"{i}.json")
 
 
+# ---------- elenco do canal ----------
+# Numa série, o mesmo personagem aparece em vários vídeos do mesmo canal. Sem memória, cada episódio sorteava outra voz (Tracy saiu
+# com quatro vozes em quatro episódios, 17/12). dublados/elencos/<canal>.json guarda nome, sexo, descrição e voz de cada personagem.
+
+def canal_id(j): it = j.get("it") or {}; return re.sub(r"\W", "", str(it.get("uid") or it.get("secUid") or ""))[:80]
+
+
+def canal_arq(c): return os.path.join(PASTA, "elencos", c + ".json")
+
+
+def ler_canal(j):
+    c = canal_id(j); return srv.ler_json(canal_arq(c), {}).get("personagens", {}) if c else {}
+
+
+def salvar_canal(j, rot):
+    """Depois de pronta, guarda quem é quem e a voz que ficou. Só no Gemini: as outras vozes não têm nome por personagem."""
+    c = canal_id(j); info = srv.ler_json(os.path.join(partes(j), "elenco.json"), {})
+    if not c or not info or j["motor"] != "g" or j.get("reserva"): return
+    with trava:
+        g = srv.ler_json(canal_arq(c), {}); P = g.setdefault("personagens", {}); g["autor"] = (j.get("it") or {}).get("author", ""); novos = []
+        for p, e in info.items():
+            vs = {x["voz"] for x in rot if x.get("p") == p and x.get("voz")}; falas = sum(x.get("p") == p for x in rot)
+            if len(vs) != 1 or not e.get("nome") or falas < 2 or p in j.get("ruins", []) or e["sexo"] not in ("homem", "mulher", "menino", "menina"): continue
+            v, n = vs.pop(), e["nome"]; velho = P.get(n, {}); novos.append(f"{n} {v}")
+            P[n] = {"sexo": e["sexo"], "desc": e["desc"][:200], "voz": v, "jeito": e.get("jeito") or velho.get("jeito", ""), "videos": (velho.get("videos", []) + [j["id"]])[-30:]}
+        if len(P) > 24:                                                         # guarda os que mais aparecem
+            for n in sorted(P, key=lambda n: len(P[n]["videos"]))[:len(P) - 24]: del P[n]
+        os.makedirs(os.path.dirname(canal_arq(c)), exist_ok=True); srv.gravar_json(canal_arq(c), g)
+    if novos: log(j, "elenco do canal guardado: " + "; ".join(novos))
+
+
 olhando = {}                    # um cadeado por vídeo: duas vozes pedidas juntas não pagam o reconhecimento duas vezes
 
 
@@ -357,24 +392,27 @@ def assistir_agora(j, mp4, L):
     Fica guardado por vídeo e por diretora: as outras vozes usam o mesmo, sem pagar de novo."""
     falas = [[x["ini"], x["fim"], x["texto"], x["zh"]] for x in L]; tempos = [[round(f[0], 2), round(f[1], 2)] for f in falas]
     if j["motor"] == "k" and not j["teto"] and not guardado(j["id"]): return None
-    g = guardado(j["id"])
-    if g.get("tempos") != tempos: g = ver_pessoas(j, mp4, falas, tempos)
+    g, canal = guardado(j["id"]), ler_canal(j)
+    if g.get("tempos") != tempos: g = ver_pessoas(j, mp4, falas, tempos, canal)
     if not g: return None
     gente, quem, elenco, hist = {p: tuple(x) for p, x in g["gente"].items()}, list(g["quem"]), {}, ""
     if j.get("dir"):
         r = guardado(j["id"], j["dir"])
-        if r.get("tempos") != tempos: r = dirigir(j, L, falas, tempos, g)
+        if r.get("tempos") != tempos: r = dirigir(j, L, falas, tempos, g, canal)
         if r:
             elenco, hist = r["elenco"], r["historia"]
             # "-" (não é fala) só vale se o som também não achou a frase: na dúvida, ela fica
             quem = [q if q in gente else "-" if q == "-" and x.get("dita") is False else a for q, a, x in zip(r["quem"], quem, L)]
-    papel = pessoas.papeis(gente, quem, falas); ordem = sorted(papel, key=lambda p: -sum(f[1] - f[0] for f, q in zip(falas, quem) if q == p)); vozes = diretora.escalar(elenco, gente, ordem)
-    desc = [f"{papel[p]}: {gente[p][0]}, {gente[p][1]}" + (f". Na dublagem: {elenco[p]['jeito']}" if p in elenco else "") for p in ordem] + (["História: " + hist] if hist else [])
-    if elenco: log(j, "elenco: " + "; ".join(f"{p} {vozes.get(p, '-')}, {'caricato' if elenco.get(p, {}).get('caricato') else 'realista'}" for p in ordem))
-    return {"papeis": [papel.get(q, "") for q in quem], "pessoas": quem, "gente": desc, "vozes": vozes, "jeitos": {p: e["jeito"] for p, e in elenco.items()}}
+    papel = pessoas.papeis(gente, quem, falas); ordem = sorted(papel, key=lambda p: -sum(f[1] - f[0] for f, q in zip(falas, quem) if q == p))
+    quem_e = diretora.ligar(elenco, gente, canal); vozes = diretora.escalar(elenco, gente, ordem, canal, quem_e)
+    jeitos = {p: elenco.get(p, {}).get("jeito") or canal.get(quem_e.get(p, ""), {}).get("jeito", "") for p in gente}; jeitos = {p: v for p, v in jeitos.items() if v}
+    desc = [f"{papel[p]}: {gente[p][0]}, {gente[p][1]}" + (f". Na dublagem: {jeitos[p]}" if p in jeitos else "") for p in ordem] + (["História: " + hist] if hist else [])
+    if elenco or quem_e: log(j, "elenco: " + "; ".join(f"{p} {vozes.get(p, '-')}" + (f" (do canal: {quem_e[p]})" if p in quem_e else f", {'caricato' if elenco.get(p, {}).get('caricato') else 'realista'}") for p in ordem))
+    if j.get("chave"): os.makedirs(partes(j), exist_ok=True); srv.gravar_json(os.path.join(partes(j), "elenco.json"), {p: {"nome": quem_e.get(p) or diretora.nome(gente[p][1]), "sexo": gente[p][0], "desc": gente[p][1], "jeito": jeitos.get(p, "")} for p in gente})
+    return {"papeis": [papel.get(q, "") for q in quem], "pessoas": quem, "gente": desc, "vozes": vozes, "jeitos": jeitos, "sexos": {p: x[0] for p, x in gente.items()}}
 
 
-def ver_pessoas(j, mp4, falas, tempos):
+def ver_pessoas(j, mp4, falas, tempos, canal=None):
     """Um modelo assiste ao vídeo: quem são as pessoas, o que acontece em cada cena e quem fala cada frase."""
     if not srv.CHAVE: return None
     por_seg, alto = (1, 360) if j["dur"] <= 300 else (.5, 240)
@@ -384,7 +422,7 @@ def ver_pessoas(j, mp4, falas, tempos):
         vivo(j)
         if vez and j.get("custo", 0) + j["dur"] * pessoas.US_SEG * 2.6 > j["teto"] * (.6 if j["motor"] in PAGOS else 1): break
         try:
-            texto, usd = pessoas.perguntar(srv.API, srv.CHAVE, diretora.ver(modelo, video, falas, j["titulo"])); gastar(j, usd)
+            texto, usd = pessoas.perguntar(srv.API, srv.CHAVE, diretora.ver(modelo, video, falas, j["titulo"], diretora.canal_texto(canal or {}, False))); gastar(j, usd)
             gente, quem = pessoas.ler(texto, len(falas))
             if not gente or quem.count("") > .2 * len(falas): raise ValueError(f"faltaram {quem.count('')} de {len(falas)} falas")
         except Exception as e: log(j, f"{modelo} não disse quem fala ({porque(e)})"); continue
@@ -401,7 +439,7 @@ def ver_pessoas(j, mp4, falas, tempos):
     return None
 
 
-def dirigir(j, L, falas, tempos, g):
+def dirigir(j, L, falas, tempos, g, canal=None):
     """A diretora lê a história inteira, corrige quem fala e escolhe o elenco. {} se falhar: vale o que o primeiro modelo viu."""
     d = j["dir"]; nome = diretora.DIRETORAS[d]["nome"]; vivo(j)
     if not srv.CHAVE: return {}
@@ -409,7 +447,7 @@ def dirigir(j, L, falas, tempos, g):
     for p in g["gente"]:
         t = [x["tom"] for x, q in zip(L, g["quem"]) if q == p and x.get("tom")]
         if t: tons_p[p] = float(np.median(t))
-    c = diretora.pedido(d, falas, j["titulo"], g["ficha"], g["quem"], som, tons_p, min(diretora.custo(d, len(falas)) * 1.6, j["teto"] - j["custo"]))
+    c = diretora.pedido(d, falas, j["titulo"], g["ficha"], g["quem"], som, tons_p, min(diretora.custo(d, len(falas)) * 1.6, j["teto"] - j["custo"]), canal)
     if not c: log(j, "a diretora não coube no valor combinado"); return {}
     try:
         texto, usd = pessoas.perguntar(srv.API, srv.CHAVE, c); gastar(j, usd); quem, elenco, hist = diretora.ler(texto, len(falas))
@@ -477,7 +515,7 @@ def roteiro(j, L, mp4):
         u = rot[-1] if rot else None; p = x["p"] or y["quem"]
         # junta falas seguidas da mesma pessoa: uma que sobra compensa a outra que falta, e a voz sai mais natural
         if u and u["p"] == p and x["ini"] - u["fim"] < .6 and x["fim"] - u["ini"] < 7: u.update(fim=x["fim"], texto=u["texto"] + " " + y["texto"])
-        else: rot.append({"ini": x["ini"], "fim": x["fim"], **y, "p": p, "voz": visto["vozes"].get(p, "") if visto else "", "jeito": visto["jeitos"].get(p, "") if visto else ""})
+        else: rot.append({"ini": x["ini"], "fim": x["fim"], **y, "p": p, "voz": visto["vozes"].get(p, "") if visto else "", "jeito": visto["jeitos"].get(p, "") if visto else "", "sexo": visto["sexos"].get(p, "") if visto else ""})
     for x, v in zip(rot, vagas([(x["ini"], x["fim"]) for x in rot], j["dur"])): x["vaga"] = v; x["max"] = max(8, int(v * R * 1.08))
     encurtar(j, rot)
     if not rot: raise Falha("não encontrei fala no vídeo")
@@ -797,6 +835,32 @@ def vozes_blocos(j, rot, contar=True):
         mudas = sum(not os.path.exists(x["arq"]) for x in rot)
         if contar and mudas > .3 * len(rot): raise Falha("as vozes não saíram direito")
         log(j, f"{len(falta)} falas em {len(blocos)} blocos; {ruins} com pronúncia duvidosa, {mudas} sem gravação"); return
+
+
+def conferir_vozes(j, rot):
+    """Ouve as falas gravadas de cada adulto: se a voz soa do outro sexo (Pulcherrima e Gacrux soavam como homem; 17/12), troca por outra
+    da lista certa e grava de novo só as falas dele. Uma vez só, e só se couber no valor combinado."""
+    if j.get("reserva"): return
+    trocou = {}
+    for p in dict.fromkeys(x.get("p") for x in rot if x.get("voz") and x.get("sexo") in ("homem", "mulher")):
+        X = [x for x in rot if x.get("p") == p and os.path.exists(x["arq"])]
+        if sum(len(x["texto"]) for x in X) < 25: continue                     # pouca fala: a medida não é firme
+        y = para16(np.concatenate([aparar(ler_wav(x["arq"])) for x in X])); sexo, velha = X[0]["sexo"], X[0]["voz"]
+        try: ch, hz = genero.mulher(y, [[0, len(y) / 16000, ""]])[0], genero.altura(y)
+        except Exception as e: log(j, f"não deu para medir a voz de {p} ({type(e).__name__})"); continue
+        if not genero.soa_errado(sexo, ch, hz): continue
+        usadas = {x.get("voz") for x in rot}; nova = next((v for v in diretora.lista_de(sexo) if v not in usadas), None)
+        seg = sum(len(x["texto"]) for x in rot if x.get("p") == p) * SEG_POR_LETRA
+        if not nova or j["custo"] + preco("g", 0, seg * 1.6) > j["teto"]: log(j, f"a voz {velha} de {p} soa como {'homem' if sexo == 'mulher' else 'mulher'} ({hz:.0f} Hz), mas não deu para trocar"); j.setdefault("ruins", []).append(p); continue
+        log(j, f"a voz {velha} de {p} ({sexo}) soa como {'homem' if sexo == 'mulher' else 'mulher'} ({hz:.0f} Hz); gravando com {nova}")
+        for x in rot:
+            if x.get("p") == p: x["voz"] = nova
+        trocou[p] = velha
+    if trocou:
+        vozes_blocos(j, rot, contar=False); srv.gravar_json(os.path.join(partes(j), "roteiro5.json"), rot)
+        for x in rot:                                                           # o que não regravou volta para a voz antiga, que já está paga
+            if x.get("p") in trocou and not os.path.exists(x["arq"]):
+                x["voz"] = trocou[x["p"]]; x["arq"] = nome_parte(j, dict(x, estilo=x.get("jeito", "")), x["voz"]); log(j, f"ficou com a voz antiga: {x['texto'][:40]}")
 
 
 # ---------- montagem ----------

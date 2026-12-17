@@ -66,3 +66,23 @@ def acertar(x, falas, quem, margem=.1):
                 b = max(c, key=c.get); novo[n] = b if not quem[n] or quem[n] in c and c[b] - c[quem[n]] > margem else quem[n]
         atual = novo
     return atual
+
+
+def altura(x, sr=16000):
+    """Altura média da voz em Hz (0 se não deu para medir). Mais firme que mulher() em vozes de computador: Puck, voz de homem, sai 1,00 lá e 162 Hz aqui."""
+    j, out = int(sr * .04), []
+    for i in range(0, len(x) - j, sr // 100):
+        q = x[i:i + j] - x[i:i + j].mean()
+        if np.sqrt((q ** 2).mean()) < .02: continue
+        a = np.correlate(q, q, "full")[j - 1:]; a = a / (a[0] + 1e-9); lo, hi = sr // 400, sr // 70; k = lo + int(np.argmax(a[lo:hi]))
+        if a[k] > .5: out.append(sr / k)
+    return float(np.median(out)) if len(out) > 10 else 0.0
+
+
+def soa_errado(sexo, chance, hz):
+    """A voz gravada contradiz o sexo do personagem? Só adulto: criança fica no meio. Em homem vale só a altura, porque mulher() erra
+    em vozes animadas (Puck, Fenrir, Schedar); em mulher, altura baixa, ou meio baixa com mulher() dizendo homem."""
+    if not hz: return False
+    if sexo == "homem": return hz > 200
+    if sexo == "mulher": return hz < 150 or hz < 170 and chance is not None and chance < .3
+    return False
